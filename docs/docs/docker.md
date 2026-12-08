@@ -66,7 +66,7 @@ certificate names `philter`, so `PHILTER_CA_CERT` can verify it there.
 The networked transports serve `GET /health`:
 
 ```json
-{"status": "UP", "applicationVersion": "0.1.0"}
+{"status": "UP", "applicationVersion": "0.2.0"}
 ```
 
 It is unauthenticated, as health checks are meant to be, and reports only this server's own
@@ -84,7 +84,7 @@ To build the image yourself, `build-image.sh` builds both architectures and load
 locally:
 
 ```bash
-./build-image.sh 0.1.0
+./build-image.sh 0.2.0
 ```
 
 Images are published by hand with `push-image.sh`, never by CI. CI builds both

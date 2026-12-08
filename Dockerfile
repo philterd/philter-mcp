@@ -1,7 +1,8 @@
 # philter-mcp container image.
 #
 # Default transport is stdio, so MCP clients can launch the server with:
-#   docker run -i --rm -e PHILTER_BASE_URL=https://host:8080 -e PHILTER_VERIFY_SSL=false philterd/philter-mcp
+#   docker run -i --rm -e PHILTER_BASE_URL=https://host:8080 -e PHILTER_API_KEY=sk_... \
+#     -e PHILTER_VERIFY_SSL=false philterd/philter-mcp
 #
 # Set PHILTER_MCP_TRANSPORT=streamable-http (see docker-compose.yaml) to run it as a
 # networked service instead.
@@ -9,8 +10,7 @@ FROM python:3.12-slim
 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
-    PIP_NO_CACHE_DIR=1 \
-    PHILTER_BASE_URL=http://localhost:8080
+    PIP_NO_CACHE_DIR=1
 
 WORKDIR /app
 

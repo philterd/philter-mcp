@@ -59,13 +59,14 @@ Edit `claude_desktop_config.json` through Settings, Developer, Edit Config:
       "command": "docker",
       "args": [
         "run", "-i", "--rm",
+        "--add-host=host.docker.internal:host-gateway",
         "-e", "PHILTER_BASE_URL",
         "-e", "PHILTER_API_KEY",
         "-e", "PHILTER_VERIFY_SSL",
         "philterd/philter-mcp"
       ],
       "env": {
-        "PHILTER_BASE_URL": "https://localhost:8080",
+        "PHILTER_BASE_URL": "https://host.docker.internal:8080",
         "PHILTER_API_KEY": "sk_...",
         "PHILTER_VERIFY_SSL": "false"
       }
@@ -74,16 +75,21 @@ Edit `claude_desktop_config.json` through Settings, Developer, Edit Config:
 }
 ```
 
+Inside the container, `localhost` is the container itself, so the examples on this page
+that run the image reach a Philter on the Docker host as `host.docker.internal`. The
+`--add-host` flag makes that name resolve on Linux; Docker Desktop provides it already.
+
 Restart Claude Desktop. The Philter tools appear in the tools menu.
 
 ## Claude Code
 
 ```bash
 claude mcp add philter \
-  --env PHILTER_BASE_URL=https://localhost:8080 \
+  --env PHILTER_BASE_URL=https://host.docker.internal:8080 \
   --env PHILTER_API_KEY=sk_... \
   --env PHILTER_VERIFY_SSL=false \
-  -- docker run -i --rm -e PHILTER_BASE_URL -e PHILTER_API_KEY -e PHILTER_VERIFY_SSL philterd/philter-mcp
+  -- docker run -i --rm --add-host=host.docker.internal:host-gateway \
+  -e PHILTER_BASE_URL -e PHILTER_API_KEY -e PHILTER_VERIFY_SSL philterd/philter-mcp
 ```
 
 `claude mcp list` should then show `philter` connected.

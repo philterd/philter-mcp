@@ -73,11 +73,15 @@ directly:
 
 ```bash
 docker run -i --rm \
+  --add-host=host.docker.internal:host-gateway \
   -e PHILTER_BASE_URL=https://host.docker.internal:8080 \
   -e PHILTER_API_KEY=sk_... \
   -e PHILTER_VERIFY_SSL=false \
   philterd/philter-mcp
 ```
+
+`host.docker.internal` is the Docker host, where Philter runs in this example. The
+`--add-host` flag makes it resolve on Linux; Docker Desktop provides it already.
 
 See [Installation](https://philterd.github.io/philter-mcp/installation/) and
 [Docker](https://philterd.github.io/philter-mcp/docker/), including running it as a

@@ -23,7 +23,7 @@ docker run -i --rm \
 ```
 
 `-i` matters: the default transport is stdio, so the container reads MCP messages on
-standard input. Tags `latest` and `0.1.0` are published for amd64 and arm64.
+standard input. Each release is published as a version tag and `latest`, for amd64 and arm64.
 
 See [Docker](docker.md) for running it as a long-lived networked service instead.
 
