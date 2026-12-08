@@ -1,14 +1,16 @@
 """philter-mcp MCP server.
 
-Exposes Philter's redaction capabilities as MCP tools so any MCP-aware client
-(Claude Desktop, Claude Code, Cursor, etc.) can redact PII/PHI from inside an
-agent's tool loop.
+Exposes Philter's redaction as MCP tools for agents that run on locally hosted
+models, so an agent can redact PII/PHI in what it sends out (messages, documents,
+calls to other tools and APIs) before it leaves the machine.
 
-Privacy note: the redaction tools never return the original sensitive values.
-The redaction report contains filter types, character positions, confidence, and
-the replacement token, but not the matched text, so nothing sensitive enters the
-model's context. ``explain_redactions`` can opt in to returning matched values
-for policy debugging via ``include_text=True``.
+Privacy note: the model writes each tool call's arguments, so text passed to
+redact_text is already in its context; with a cloud-hosted model it has already
+reached the provider. The tools do not keep text from the model. What they do is
+leave the original values out of their results: the redaction report contains
+filter types, character positions, confidence, and the replacement token, but
+not the matched text. ``explain_redactions`` can opt in to returning matched
+values for policy debugging via ``include_text=True``.
 """
 
 from __future__ import annotations
@@ -89,8 +91,10 @@ async def redact_text(
     """Redact PII and PHI from a string using Philter.
 
     Returns the redacted text plus a report of what was redacted (filter types,
-    positions, confidence) WITHOUT the original sensitive values. Use this before
-    sending text that may contain personal data to an LLM or storing it.
+    positions, confidence) WITHOUT the original sensitive values. Use it on text
+    that may contain personal data before sending it onward, such as in a message,
+    ticket, document, or call to another tool or API. The text passed here is
+    already in your context, so this does not keep it from the model.
 
     Args:
         text: The text to redact.
@@ -128,8 +132,9 @@ async def redact_file(
     """Redact PII and PHI from a UTF-8 text file (logs, CSV exports, tickets, transcripts).
 
     Reads the file locally, sends its contents to Philter, and returns the
-    redacted content plus a redaction report (no original sensitive values). The
-    file on disk is not modified. PDF and other binary files are not supported in
+    redacted content plus a redaction report (no original sensitive values). Only
+    the path passes through you, so prefer this to reading the file and calling
+    redact_text. The file on disk is not modified. PDF and other binary files are not supported in
     this version. The file's name is passed to Philter as the document filename.
 
     Args:

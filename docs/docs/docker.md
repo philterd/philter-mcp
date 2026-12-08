@@ -36,7 +36,7 @@ The certificate must name the host in `PHILTER_BASE_URL`. See
 [Configuration](configuration.md#tls).
 
 `-i` is required. Without it the container has no stdin and the server cannot receive MCP
-messages. See [MCP Clients](clients.md) for wiring this into Claude Desktop or Claude Code.
+messages. See [MCP Clients](clients.md) for wiring this into an MCP client.
 
 ## As a networked service
 

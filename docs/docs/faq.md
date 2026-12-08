@@ -7,9 +7,9 @@ instance at `PHILTER_BASE_URL`. Call the `status` tool to confirm the connection
 
 ## Why do the tools not return the text that was redacted?
 
-By design. Returning matched values would put the PII back into the model's context, which
-is what you were trying to avoid. The report gives you filter types, positions, confidence,
-and replacements instead. See [Privacy](privacy.md).
+By design. Returning matched values would repeat the PII in the tool result, and from there
+it could be sent onward. The report gives you filter types, positions, confidence, and
+replacements instead. See [Privacy](privacy.md).
 
 For local policy debugging, `explain_redactions` accepts `include_text=true`.
 

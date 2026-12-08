@@ -1,22 +1,30 @@
 # Philter MCP
 
-Philter MCP is a [Model Context Protocol](https://modelcontextprotocol.io) server that
-exposes [Philter](https://www.philterd.ai/philter/)'s PII and PHI redaction as tools any
-MCP-aware client can call. It lets an agent redact sensitive data from inside its own tool
-loop, in Claude Desktop, Claude Code, Cursor, Continue, Goose, and other MCP clients,
-without writing integration code.
+Philter MCP is a [Model Context Protocol](https://modelcontextprotocol.io) server for
+agents that run on locally hosted models. It exposes
+[Philter](https://www.philterd.ai/philter/)'s PII and PHI redaction as MCP tools, so an
+agent can redact what it sends out (messages, shared documents, calls to cloud tools and
+APIs, tickets, and logs) before it leaves your machine. MCP is how local-model apps such as
+LM Studio and Goose add tools, so no integration code is needed.
+
+> **Warning:** With a cloud-hosted model, Philter MCP does not keep text from the model
+> provider. The model writes each tool call's arguments, so text passed to `redact_text`
+> has already reached the provider before Philter sees it. With a local model the whole
+> conversation stays on your machine, and redaction protects what the agent sends onward.
+> To redact prompts an application sends to a cloud model, use
+> [Philter AI Proxy](https://www.philterd.ai/philter-ai-proxy/). See [Privacy](privacy.md).
 
 It is a thin client in front of a running Philter instance. Philter does the detection and
-redaction; this server makes it callable as MCP tools. Philter runs entirely within your
-own environment, so the data being redacted stays inside your perimeter.
+redaction; this server makes it callable as MCP tools. Philter runs within your own
+environment, so text sent to a tool goes to your Philter instance and nowhere else.
 
 ## What it is for
 
-- A developer about to paste a production record into a chat can redact it first.
-- An agent reading logs, CSV exports, or support tickets can redact inline rather than
-  pulling PII into the model's context.
-- "Redact PII before it reaches the model" becomes a configuration line rather than a
-  project.
+- A local agent that posts to a chat channel, opens a ticket, writes an email, or calls a
+  cloud API can redact the text before it goes out.
+- A local agent working through logs, CSV exports, or transcripts can produce redacted
+  copies to share.
+- Redaction becomes a tool the agent calls, configured once in the client.
 
 ## What it does not do
 
@@ -35,6 +43,6 @@ Requires Python 3.10 or later.
 ## Next steps
 
 - [Install and run the server](installation.md)
-- [Connect it to Claude Desktop or Claude Code](clients.md)
+- [Connect it to an MCP client](clients.md)
 - [Read what each tool does](tools.md)
 - [Understand what does and does not reach the model](privacy.md)
