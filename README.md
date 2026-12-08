@@ -7,7 +7,7 @@ Claude Desktop, Claude Code, Cursor, Continue, Goose, and others, without writin
 integration code.
 
 **Compatible with Philter 4.0.0.** It wraps the Philter 4.0.0 REST API (`/api/explain`,
-`/api/policies`, `/api/status`); you point it at a running Philter instance.
+`/api/policies`, `/api/health`); you point it at a running Philter instance.
 
 📖 **[Read the documentation](https://philterd.github.io/philter-mcp/)** for installation,
 client setup, the full tool reference, and configuration.
@@ -46,10 +46,10 @@ model rather than eliminating it, so validate output against your own data.
 |------|-------------|-----------|
 | `redact_text` | Redact PII/PHI from a string; returns redacted text plus a report. | no |
 | `redact_file` | Redact PII/PHI from a UTF-8 text file; returns redacted content plus a report. | no |
-| `explain_redactions` | Dry-run that shows what would be redacted and why (policy debugging). | yes |
+| `explain_redactions` | Show what a policy redacts and why (policy debugging). | no |
 | `list_policies` | List the policies available on the connected Philter instance. | yes |
 | `get_policy` | Return a policy's JSON definition. | yes |
-| `status` | Return the Philter instance status and health. | yes |
+| `status` | Return the connected Philter instance's health. | yes |
 
 Full arguments and return shapes: [Tools](https://philterd.github.io/philter-mcp/tools/).
 

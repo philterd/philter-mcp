@@ -230,7 +230,11 @@ async def explain_redactions(
     annotations=ToolAnnotations(title="Philter status", readOnlyHint=True, openWorldHint=True)
 )
 async def status() -> Any:
-    """Return the status and health of the connected Philter instance."""
+    """Return the health of the connected Philter instance, as Philter reports it.
+
+    Confirms the server can reach Philter. It does not check PHILTER_API_KEY: a tool
+    returning invalid_credentials or missing_scope points at the key instead.
+    """
     try:
         return await client.status()
     except PhilterError as exc:

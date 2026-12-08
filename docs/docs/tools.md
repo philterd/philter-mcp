@@ -11,7 +11,7 @@ redaction and records it in its audit log.
 | `explain_redactions` | no | `redact` | Show what a policy redacts and why. |
 | `list_policies` | yes | `policies:read` | Policy names available on the Philter instance. |
 | `get_policy` | yes | `policies:read` | A policy's JSON definition. |
-| `status` | yes | no scope | Health of the connected Philter instance. |
+| `status` | yes | none (no key sent) | Health of the connected Philter instance. |
 
 See [Configuration](configuration.md#api-key-and-scopes) for the API key.
 
@@ -94,8 +94,17 @@ policy.
 
 ## status
 
-No arguments. Returns the status and health of the connected Philter instance. This is the
-quickest way to confirm the server can reach Philter.
+No arguments. Returns Philter's health response as Philter sends it. This is the quickest way
+to confirm the server can reach Philter.
+
+It calls `GET /api/health`, which Philter 4.0 answers with `{"status": "UP", ...}` and the
+version. If Philter answers that with an error, as Philter 3.x does because it has no
+`/api/health`, it tries `GET /api/status` and returns `{"status": "healthy: <version>"}`. If
+both fail, it returns the `/api/health` error.
+
+Both endpoints are open, so `status` sends no API key and does not check `PHILTER_API_KEY`. If
+`status` succeeds but another tool returns `invalid_credentials` or `missing_scope`, check the
+key and its scopes.
 
 ## The redaction report
 

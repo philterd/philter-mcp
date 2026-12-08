@@ -29,7 +29,7 @@ rather than assume everything is caught.
 
 ## Compatibility
 
-Wraps the Philter 4.0.0 REST API (`/api/explain`, `/api/policies`, `/api/status`).
+Wraps the Philter 4.0.0 REST API (`/api/explain`, `/api/policies`, `/api/health`).
 Requires Python 3.10 or later.
 
 ## Next steps

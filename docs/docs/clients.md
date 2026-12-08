@@ -68,8 +68,9 @@ the server can reach Philter.
 
 If `status` returns an error, the server started but could not reach Philter. Check
 `PHILTER_BASE_URL`, and set `PHILTER_CA_CERT` or `PHILTER_VERIFY_SSL=false` if Philter is
-serving its default self-signed certificate. If a tool returns `invalid_credentials` or
-`missing_scope`, check `PHILTER_API_KEY` and its scopes.
+serving its default self-signed certificate. `status` does not use the API key, so if it
+works but another tool returns `invalid_credentials` or `missing_scope`, check
+`PHILTER_API_KEY` and its scopes.
 
 ## Example prompts
 

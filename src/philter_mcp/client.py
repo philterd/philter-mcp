@@ -7,7 +7,8 @@ https://github.com/philterd/philter/blob/main/docs/docs/api_and_sdks/openapi.jso
 - POST /api/explain          filter text and return a detailed explanation
 - GET  /api/policies         list policies, a page at a time
 - GET  /api/policies/{name}  get a policy's JSON definition
-- GET  /api/status           status of the Philter instance (also /api/health)
+- GET  /api/health           health of the Philter instance (Philter 4.0; unauthenticated)
+- GET  /api/status           the same for Philter 3.x, which has no /api/health
 
 Redaction goes through /api/explain (not /api/filter) so the tools can return a
 report of what was redacted alongside the redacted text.
@@ -260,8 +261,25 @@ class PhilterClient:
         return self._json(action, resp)
 
     async def status(self) -> Any:
-        """Return the Philter instance status (JSON when available, else text)."""
-        resp = await self._request("status request", "GET", "/api/status", headers=self._headers())
+        """Return Philter's health response as is (JSON when available, else text).
+
+        Calls ``GET /api/health`` (Philter 4.0, ``{"status": "UP", ...}``). When Philter
+        answers that with an error, tries ``GET /api/status`` (Philter 3.x, the text
+        ``healthy: <version>``); 3.4.2 answers an unknown path with a 500, not a 404.
+        If both fail, the ``/api/health`` error is raised. Both endpoints are
+        unauthenticated, so no API key is sent and the key is not checked.
+        """
+        action = "status request"
+        try:
+            resp = await self._request(action, "GET", "/api/health")
+        except PhilterError as health_error:
+            if health_error.status is None:
+                # Philter was not reached; /api/status would not be either.
+                raise
+            try:
+                resp = await self._request(action, "GET", "/api/status")
+            except PhilterError:
+                raise health_error from None
         try:
             return resp.json()
         except ValueError:

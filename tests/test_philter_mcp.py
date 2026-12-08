@@ -17,6 +17,8 @@ from philter_mcp.server import _report
 
 DOCUMENT_ID = "7a906866-4fc9-44d6-9bc3-22728b93a602"
 
+PHILTER_4_HEALTH = {"status": "UP", "applicationVersion": "4.0.2", "redactionPolicySchemaVersion": "1.3.0", "gitCommit": "06a5210"}
+
 APPLIED_SPANS = [
     {
         "id": "c78fb69c",
@@ -90,8 +92,9 @@ def _handler(request: httpx.Request) -> httpx.Response:
         return _policies_page(request, ["default", "just-phone-numbers"])
     if path == "/api/policies/just-phone-numbers":
         return httpx.Response(200, json={"name": "just-phone-numbers", "identifiers": {}})
-    if path == "/api/status":
-        return httpx.Response(200, json={"status": "Healthy"})
+    if path == "/api/health":
+        # Philter 4.0's health response.
+        return httpx.Response(200, json=PHILTER_4_HEALTH)
     return httpx.Response(404, json={"error": "not found"})
 
 
@@ -280,7 +283,7 @@ def test_policies_and_policy_and_status():
     client = make_client()
     assert asyncio.run(client.policies()) == ["default", "just-phone-numbers"]
     assert asyncio.run(client.policy("just-phone-numbers"))["name"] == "just-phone-numbers"
-    assert asyncio.run(client.status()) == {"status": "Healthy"}
+    assert asyncio.run(client.status()) == PHILTER_4_HEALTH
 
 
 def test_policies_reads_every_page():
@@ -390,9 +393,60 @@ def test_report_can_include_text_for_debugging():
     assert report["spans"][0]["text"] == "George Washington"
 
 
-def test_status_falls_back_to_text():
+def test_status_calls_health_without_the_api_key():
+    requests = []
+
     def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, text="HEALTHY")
+        requests.append((request.url.path, request.headers.get("authorization")))
+        return httpx.Response(200, json=PHILTER_4_HEALTH)
+
+    client = PhilterClient(base_url="http://philter.test", api_key="secret-key", transport=httpx.MockTransport(handler))
+    assert asyncio.run(client.status()) == PHILTER_4_HEALTH
+    # /api/health is unauthenticated, so the key is neither needed nor sent.
+    assert requests == [("/api/health", None)]
+
+
+def test_status_falls_back_to_api_status_for_philter_3():
+    requests = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request.url.path)
+        if request.url.path == "/api/health":
+            # Philter 3.4.2 answers any unknown path with a 500.
+            return httpx.Response(500, text="An unknown error has occurred.")
+        # Philter 3.4.2 answers with plain text under a JSON content type.
+        return httpx.Response(200, text="healthy: 3.4.2", headers={"Content-Type": "application/json"})
 
     client = PhilterClient(base_url="http://philter.test", transport=httpx.MockTransport(handler))
-    assert asyncio.run(client.status()) == {"status": "HEALTHY"}
+    assert asyncio.run(client.status()) == {"status": "healthy: 3.4.2"}
+    assert requests == ["/api/health", "/api/status"]
+
+
+def test_status_reports_the_health_error_when_both_fail():
+    requests = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request.url.path)
+        if request.url.path == "/api/health":
+            return httpx.Response(503, json={"message": "Philter is starting.", "reason": "service_unavailable"})
+        # Philter 4.0 has no /api/status.
+        return httpx.Response(404, json={"message": "Not found.", "reason": "not_found"})
+
+    client = PhilterClient(base_url="http://philter.test", transport=httpx.MockTransport(handler))
+    with pytest.raises(PhilterError) as info:
+        asyncio.run(client.status())
+    assert info.value.reason == "service_unavailable"
+    assert requests == ["/api/health", "/api/status"]
+
+
+def test_status_does_not_retry_when_philter_is_unreachable():
+    requests = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request.url.path)
+        raise httpx.ConnectError("connection refused")
+
+    client = PhilterClient(base_url="http://philter.test", transport=httpx.MockTransport(handler))
+    with pytest.raises(PhilterError):
+        asyncio.run(client.status())
+    assert requests == ["/api/health"]

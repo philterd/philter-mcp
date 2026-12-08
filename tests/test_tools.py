@@ -78,8 +78,8 @@ def _ok_handler(request: httpx.Request) -> httpx.Response:
         )
     if path.startswith("/api/policies/"):
         return httpx.Response(200, json={"name": path.rsplit("/", 1)[-1], "identifiers": {}})
-    if path == "/api/status":
-        return httpx.Response(200, json={"status": "Healthy", "version": "3.4.1"})
+    if path == "/api/health":
+        return httpx.Response(200, json={"status": "UP", "applicationVersion": "4.0.2"})
     return httpx.Response(404, json={"error": "not found"})
 
 
@@ -248,7 +248,17 @@ def test_context_description_says_it_must_exist(name):
 
 def test_status(monkeypatch):
     use_client(monkeypatch, _ok_handler)
-    assert asyncio.run(server.status())["version"] == "3.4.1"
+    assert asyncio.run(server.status()) == {"status": "UP", "applicationVersion": "4.0.2"}
+
+
+def test_status_reports_philter_3(monkeypatch):
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/status":
+            return httpx.Response(200, text="healthy: 3.4.2")
+        return httpx.Response(500, text="An unknown error has occurred.")
+
+    use_client(monkeypatch, handler)
+    assert asyncio.run(server.status()) == {"status": "healthy: 3.4.2"}
 
 
 # --- explain_redactions --------------------------------------------------------
