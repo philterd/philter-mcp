@@ -8,17 +8,26 @@
 #
 # For the stdio use case (Claude Desktop / Claude Code launching the server
 # directly), you do not need compose. Use the image instead, for example:
-#   docker run -i --rm -e PHILTER_BASE_URL=https://host:8080 -e PHILTER_VERIFY_SSL=false philterd/philter-mcp
+#   docker run -i --rm -e PHILTER_BASE_URL=https://host:8080 -e PHILTER_API_KEY=sk_... \
+#     -e PHILTER_VERIFY_SSL=false philterd/philter-mcp
 services:
   philter-mcp:
     build: .
     image: philterd/philter-mcp:latest
     environment:
       # Point at your Philter instance. host.docker.internal reaches a Philter
-      # running on the host; use http://philter:8080 if you add a Philter service below.
-      PHILTER_BASE_URL: ${PHILTER_BASE_URL:-http://host.docker.internal:8080}
+      # running on the host; use https://philter:8080 if you add a Philter service below.
+      PHILTER_BASE_URL: ${PHILTER_BASE_URL:-https://host.docker.internal:8080}
+      # Philter 4.0 requires an API key. It needs the "redact" scope for redact_text,
+      # redact_file, and explain_redactions, and "policies:read" for list_policies
+      # and get_policy.
       PHILTER_API_KEY: ${PHILTER_API_KEY:-}
       PHILTER_DEFAULT_POLICY: ${PHILTER_DEFAULT_POLICY:-}
+      # Philter serves HTTPS with a self-signed certificate by default. Either trust it
+      # (mount it and set PHILTER_CA_CERT to its path in the container; it must name
+      # the host in PHILTER_BASE_URL, which host.docker.internal is not unless Philter's
+      # SSL_CERTIFICATE_HOSTNAME says so) or set PHILTER_VERIFY_SSL=false.
+      PHILTER_CA_CERT: ${PHILTER_CA_CERT:-}
       PHILTER_VERIFY_SSL: ${PHILTER_VERIFY_SSL:-true}
       # Serve MCP over HTTP so it can run as a service.
       PHILTER_MCP_TRANSPORT: streamable-http
@@ -44,7 +53,8 @@ services:
     restart: unless-stopped
 
   # Optional: run Philter alongside the MCP server. Uncomment and set the image to a
-  # Philter container you have access to, then set PHILTER_BASE_URL to http://philter:8080.
+  # Philter container you have access to, then set PHILTER_BASE_URL to https://philter:8080.
+  # Philter's generated certificate names "philter", so PHILTER_CA_CERT can verify it.
   # philter:
   #   image: philterd/philter:latest
   #   ports:

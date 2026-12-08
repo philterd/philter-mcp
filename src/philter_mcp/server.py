@@ -15,10 +15,11 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import Any, Optional
+from typing import Annotated, Any, Optional
 
 from mcp.server.mcpserver import MCPServer
 from mcp.types import ToolAnnotations
+from pydantic import Field
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
@@ -27,6 +28,14 @@ from .client import PhilterClient, PhilterError
 
 mcp = MCPServer("philter-mcp", version=__version__)
 client = PhilterClient()
+
+CONTEXT_DESCRIPTION = (
+    "Name of a context that already exists in Philter (created with POST /api/contexts); "
+    "Philter refuses a context that does not exist. Calls that share a context get "
+    "consistent pseudonymization: the same value maps to the same replacement. Omit it "
+    "to redact without a context."
+)
+Context = Annotated[Optional[str], Field(description=CONTEXT_DESCRIPTION)]
 
 
 def _report(explain_json: dict[str, Any], include_text: bool = False) -> dict[str, Any]:
@@ -73,7 +82,7 @@ def _report(explain_json: dict[str, Any], include_text: bool = False) -> dict[st
 async def redact_text(
     text: str,
     policy: Optional[str] = None,
-    context: Optional[str] = None,
+    context: Context = None,
     filename: Optional[str] = None,
 ) -> dict[str, Any]:
     """Redact PII and PHI from a string using Philter.
@@ -86,14 +95,14 @@ async def redact_text(
         text: The text to redact.
         policy: Name of the Philter policy to apply. Falls back to PHILTER_DEFAULT_POLICY,
             then to Philter's own default policy.
-        context: Logical grouping for consistent anonymization across requests.
-            Use the same context across calls to anonymize consistently.
+        context: Name of an existing Philter context, for consistent pseudonymization
+            across calls. Philter refuses a context that does not exist.
         filename: Optional document name recorded by Philter for traceability.
     """
     try:
         data = await client.explain(text, policy=policy, context=context, filename=filename)
     except PhilterError as exc:
-        return {"error": str(exc)}
+        return exc.to_dict()
     return {
         "filtered_text": data.get("filteredText"),
         "document_id": data.get("documentId"),
@@ -113,7 +122,7 @@ async def redact_text(
 async def redact_file(
     path: str,
     policy: Optional[str] = None,
-    context: Optional[str] = None,
+    context: Context = None,
 ) -> dict[str, Any]:
     """Redact PII and PHI from a UTF-8 text file (logs, CSV exports, tickets, transcripts).
 
@@ -125,8 +134,8 @@ async def redact_file(
     Args:
         path: Path to a UTF-8 text file to redact.
         policy: Name of the Philter policy to apply.
-        context: Logical grouping for consistent anonymization across requests.
-            Use the same context across calls to anonymize consistently.
+        context: Name of an existing Philter context, for consistent pseudonymization
+            across calls. Philter refuses a context that does not exist.
     """
     file_path = Path(path).expanduser()
     if not file_path.is_file():
@@ -143,7 +152,7 @@ async def redact_file(
     try:
         data = await client.explain(text, policy=policy, context=context, filename=file_path.name)
     except PhilterError as exc:
-        return {"error": str(exc)}
+        return exc.to_dict()
     return {
         "path": str(file_path),
         "filtered_text": data.get("filteredText"),
@@ -161,7 +170,7 @@ async def list_policies() -> Any:
     try:
         return {"policies": await client.policies()}
     except PhilterError as exc:
-        return {"error": str(exc)}
+        return exc.to_dict()
 
 
 @mcp.tool(
@@ -176,21 +185,28 @@ async def get_policy(name: str) -> Any:
     try:
         return await client.policy(name)
     except PhilterError as exc:
-        return {"error": str(exc)}
+        return exc.to_dict()
 
 
+# Not read-only: Philter runs a full redaction for /api/explain and records it in its audit log.
 @mcp.tool(
-    annotations=ToolAnnotations(title="Explain redactions", readOnlyHint=True, openWorldHint=True)
+    annotations=ToolAnnotations(
+        title="Explain redactions",
+        readOnlyHint=False,
+        destructiveHint=False,
+        openWorldHint=True,
+    )
 )
 async def explain_redactions(
     text: str,
     policy: Optional[str] = None,
     include_text: bool = False,
 ) -> dict[str, Any]:
-    """Dry-run for debugging a policy: show what Philter would redact and why.
+    """Debug a policy: show what Philter redacts in a text and why.
 
     Returns each detection's filter type, character position, confidence, and
-    replacement token. The original matched values are omitted by default so they
+    replacement token. Philter records the call as a redaction, as it does for
+    redact_text. The original matched values are omitted by default so they
     do not enter the model context.
 
     Args:
@@ -202,7 +218,7 @@ async def explain_redactions(
     try:
         data = await client.explain(text, policy=policy)
     except PhilterError as exc:
-        return {"error": str(exc)}
+        return exc.to_dict()
     report = _report(data, include_text=include_text)
     report["context"] = data.get("context")
     report["document_id"] = data.get("documentId")
@@ -217,7 +233,7 @@ async def status() -> Any:
     try:
         return await client.status()
     except PhilterError as exc:
-        return {"error": str(exc)}
+        return exc.to_dict()
 
 
 @mcp.custom_route("/health", methods=["GET"])

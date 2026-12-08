@@ -6,6 +6,8 @@ Uses httpx.MockTransport so no running Philter instance is required.
 from __future__ import annotations
 
 import asyncio
+import ssl
+from pathlib import Path
 
 import httpx
 import pytest
@@ -119,9 +121,118 @@ def test_api_key_sets_authorization_header():
         transport=httpx.MockTransport(handler),
     )
     asyncio.run(client.policies())
-    # Philter 4.0.0 receives the key verbatim as the Authorization value; the
-    # client does not prepend a "Bearer " scheme (the caller adds one if needed).
-    assert captured["auth"] == "secret-key"
+    # Philter 4.0 reads the key from "Authorization: Bearer <key>".
+    assert captured["auth"] == "Bearer secret-key"
+
+
+def test_api_key_with_bearer_scheme_is_not_doubled():
+    captured = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["auth"] = request.headers.get("authorization")
+        return httpx.Response(200, json=["default"])
+
+    client = PhilterClient(
+        base_url="http://philter.test",
+        api_key="Bearer secret-key",
+        transport=httpx.MockTransport(handler),
+    )
+    asyncio.run(client.policies())
+    assert captured["auth"] == "Bearer secret-key"
+
+
+def test_no_api_key_sends_no_authorization_header(monkeypatch):
+    monkeypatch.delenv("PHILTER_API_KEY", raising=False)
+    captured = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["auth"] = request.headers.get("authorization")
+        return httpx.Response(200, json=["default"])
+
+    client = PhilterClient(base_url="http://philter.test", transport=httpx.MockTransport(handler))
+    asyncio.run(client.policies())
+    assert captured["auth"] is None
+
+
+# --- TLS and base URL -----------------------------------------------------------
+
+def test_default_base_url_is_https(monkeypatch):
+    monkeypatch.delenv("PHILTER_BASE_URL", raising=False)
+    assert PhilterClient().base_url == "https://localhost:8080"
+
+
+def test_empty_base_url_falls_back_to_default(monkeypatch):
+    monkeypatch.setenv("PHILTER_BASE_URL", "")
+    assert PhilterClient().base_url == "https://localhost:8080"
+
+
+def _write_ca(tmp_path):
+    """A PEM CA bundle to trust (certifi's, which ships with httpx)."""
+    import certifi
+
+    path = tmp_path / "philter-ca.pem"
+    path.write_bytes(Path(certifi.where()).read_bytes())
+    return path
+
+
+def test_ca_cert_from_environment_builds_ssl_context(monkeypatch, tmp_path):
+    ca = _write_ca(tmp_path)
+    monkeypatch.setenv("PHILTER_CA_CERT", str(ca))
+    monkeypatch.delenv("PHILTER_VERIFY_SSL", raising=False)
+    client = PhilterClient()
+    assert client.ca_cert == str(ca)
+    verify = client._verify()
+    assert isinstance(verify, ssl.SSLContext)
+    assert verify.verify_mode == ssl.CERT_REQUIRED
+    assert verify.get_ca_certs(), "the given CA bundle should be loaded"
+
+
+def test_ca_cert_unset_uses_system_trust(monkeypatch):
+    monkeypatch.delenv("PHILTER_CA_CERT", raising=False)
+    monkeypatch.delenv("PHILTER_VERIFY_SSL", raising=False)
+    assert PhilterClient()._verify() is True
+
+
+def test_empty_ca_cert_is_unset(monkeypatch):
+    # docker-compose.yaml passes an empty PHILTER_CA_CERT when none is configured.
+    monkeypatch.setenv("PHILTER_CA_CERT", "")
+    monkeypatch.delenv("PHILTER_VERIFY_SSL", raising=False)
+    client = PhilterClient()
+    assert client.ca_cert is None
+    assert client._verify() is True
+
+
+def test_verify_ssl_false_overrides_ca_cert(monkeypatch, tmp_path):
+    monkeypatch.setenv("PHILTER_CA_CERT", str(_write_ca(tmp_path)))
+    monkeypatch.setenv("PHILTER_VERIFY_SSL", "false")
+    assert PhilterClient()._verify() is False
+
+
+def test_missing_ca_cert_raises_philter_error(tmp_path):
+    client = PhilterClient(base_url="https://philter.test", ca_cert=str(tmp_path / "missing.pem"))
+    with pytest.raises(PhilterError, match="PHILTER_CA_CERT"):
+        asyncio.run(client.policies())
+
+
+def test_ca_cert_is_passed_to_httpx(monkeypatch, tmp_path):
+    captured = {}
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kwargs: captured.update(kwargs))
+    PhilterClient(base_url="https://philter.test", ca_cert=str(_write_ca(tmp_path)))._client()
+    assert isinstance(captured["verify"], ssl.SSLContext)
+
+
+# --- get_policy URL encoding -----------------------------------------------------
+
+def test_policy_name_is_url_encoded():
+    captured = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["raw_path"] = request.url.raw_path.decode("ascii")
+        return httpx.Response(200, json={"name": "x"})
+
+    client = PhilterClient(base_url="http://philter.test", transport=httpx.MockTransport(handler))
+    asyncio.run(client.policy("team a/b?c#d"))
+    assert captured["raw_path"] == "/api/policies/team%20a%2Fb%3Fc%23d"
 
 
 def test_policies_and_policy_and_status():
@@ -136,8 +247,52 @@ def test_http_error_raises_philter_error():
         return httpx.Response(500, text="boom")
 
     client = PhilterClient(base_url="http://philter.test", transport=httpx.MockTransport(handler))
-    with pytest.raises(PhilterError):
+    with pytest.raises(PhilterError) as info:
         asyncio.run(client.explain("hello"))
+    assert info.value.status == 500
+    assert info.value.reason is None
+
+
+def test_philter_error_body_supplies_message_and_reason():
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            403,
+            json={"message": "The API key does not have the redact scope.", "reason": "missing_scope"},
+        )
+
+    client = PhilterClient(base_url="http://philter.test", transport=httpx.MockTransport(handler))
+    with pytest.raises(PhilterError) as info:
+        asyncio.run(client.explain("hello"))
+    err = info.value
+    assert err.status == 403
+    assert err.message == "The API key does not have the redact scope."
+    assert err.reason == "missing_scope"
+    assert "The API key does not have the redact scope." in str(err)
+    assert "missing_scope" in str(err)
+    # Not httpx's generic "Client error '403 Forbidden' for url ..." text.
+    assert "for url" not in str(err)
+    assert err.to_dict() == {"error": str(err), "reason": "missing_scope", "status": 403}
+
+
+def test_philter_error_includes_field():
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(400, json={"message": "Context does not exist.", "reason": "invalid_request", "field": "c"})
+
+    client = PhilterClient(base_url="http://philter.test", transport=httpx.MockTransport(handler))
+    with pytest.raises(PhilterError) as info:
+        asyncio.run(client.explain("hello", context="missing"))
+    assert info.value.to_dict()["field"] == "c"
+
+
+def test_connection_error_raises_philter_error():
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("connection refused")
+
+    client = PhilterClient(base_url="http://philter.test", transport=httpx.MockTransport(handler))
+    with pytest.raises(PhilterError) as info:
+        asyncio.run(client.policies())
+    assert "connection refused" in str(info.value)
+    assert info.value.to_dict() == {"error": str(info.value)}
 
 
 def test_report_strips_original_text_by_default():

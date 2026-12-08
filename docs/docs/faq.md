@@ -25,8 +25,22 @@ application's decision.
 
 ## Why is my connection failing with a certificate error?
 
-Philter launched from a cloud marketplace serves HTTPS with a self-signed certificate. Set
-`PHILTER_VERIFY_SSL=false`, and make sure `PHILTER_BASE_URL` starts with `https://`.
+Philter's Docker and cloud marketplace images serve HTTPS with a self-signed certificate.
+Make sure `PHILTER_BASE_URL` starts with `https://`, then either trust the certificate with
+`PHILTER_CA_CERT` or turn verification off with `PHILTER_VERIFY_SSL=false`. See
+[Configuration](configuration.md#tls).
+
+## Why does a tool return `missing_scope` or `invalid_credentials`?
+
+Philter 4.0 needs an API key on its API. `invalid_credentials` means
+`PHILTER_API_KEY` is unset or not a key Philter recognizes. `missing_scope` means the key
+lacks the scope the tool needs: `redact` for the redaction tools, `policies:read` for
+`list_policies` and `get_policy`.
+
+## Why does a tool return `Context does not exist.`?
+
+Philter only accepts a context that has already been created, with `POST /api/contexts`.
+Create the context first, or omit `context`.
 
 ## How do I make the same value redact to the same replacement across documents?
 

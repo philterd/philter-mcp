@@ -15,9 +15,25 @@ session:
 ```bash
 docker run -i --rm \
   -e PHILTER_BASE_URL=https://host:8080 \
+  -e PHILTER_API_KEY=sk_... \
   -e PHILTER_VERIFY_SSL=false \
   philterd/philter-mcp
 ```
+
+To verify Philter's certificate rather than turn verification off, mount it and set
+`PHILTER_CA_CERT`:
+
+```bash
+docker run -i --rm \
+  -e PHILTER_BASE_URL=https://philter.internal:8080 \
+  -e PHILTER_API_KEY=sk_... \
+  -v "$PWD/philter.pem:/certs/philter.pem:ro" \
+  -e PHILTER_CA_CERT=/certs/philter.pem \
+  philterd/philter-mcp
+```
+
+The certificate must name the host in `PHILTER_BASE_URL`. See
+[Configuration](configuration.md#tls).
 
 `-i` is required. Without it the container has no stdin and the server cannot receive MCP
 messages. See [MCP Clients](clients.md) for wiring this into Claude Desktop or Claude Code.
@@ -38,11 +54,12 @@ The compose file points at `host.docker.internal:8080` by default, which reaches
 running on the host. Override it for your environment:
 
 ```bash
-PHILTER_BASE_URL=https://philter.internal:8080 docker compose up
+PHILTER_BASE_URL=https://philter.internal:8080 PHILTER_API_KEY=sk_... docker compose up
 ```
 
 To run Philter alongside the MCP server, uncomment the `philter` service in
-`docker-compose.yaml` and set `PHILTER_BASE_URL=http://philter:8080`.
+`docker-compose.yaml` and set `PHILTER_BASE_URL=https://philter:8080`. Philter's generated
+certificate names `philter`, so `PHILTER_CA_CERT` can verify it there.
 
 ## Health endpoint
 

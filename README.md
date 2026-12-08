@@ -70,6 +70,7 @@ directly:
 ```bash
 docker run -i --rm \
   -e PHILTER_BASE_URL=https://host.docker.internal:8080 \
+  -e PHILTER_API_KEY=sk_... \
   -e PHILTER_VERIFY_SSL=false \
   philterd/philter-mcp
 ```
@@ -85,16 +86,23 @@ Claude Code, using the image:
 ```bash
 claude mcp add philter \
   --env PHILTER_BASE_URL=https://localhost:8080 \
+  --env PHILTER_API_KEY=sk_... \
   --env PHILTER_VERIFY_SSL=false \
-  -- docker run -i --rm -e PHILTER_BASE_URL -e PHILTER_VERIFY_SSL philterd/philter-mcp
+  -- docker run -i --rm -e PHILTER_BASE_URL -e PHILTER_API_KEY -e PHILTER_VERIFY_SSL philterd/philter-mcp
 ```
 
 Claude Desktop, Cursor, and others are covered in
 [MCP Clients](https://philterd.github.io/philter-mcp/clients/).
 
 Configuration is entirely through environment variables, chiefly `PHILTER_BASE_URL`,
-`PHILTER_API_KEY`, `PHILTER_DEFAULT_POLICY`, and `PHILTER_VERIFY_SSL`. See
+`PHILTER_API_KEY`, `PHILTER_DEFAULT_POLICY`, `PHILTER_CA_CERT`, and `PHILTER_VERIFY_SSL`. See
 [Configuration](https://philterd.github.io/philter-mcp/configuration/).
+
+Philter 4.0 requires an API key. The key needs the `redact` scope for `redact_text`,
+`redact_file`, and `explain_redactions`, and `policies:read` for `list_policies` and
+`get_policy`. Philter's Docker image serves HTTPS with a self-signed certificate: trust it with
+`PHILTER_CA_CERT`, or turn verification off with `PHILTER_VERIFY_SSL=false` as in the
+examples above.
 
 ## Development
 

@@ -1,18 +1,36 @@
 # Tools
 
-Six tools. The four read-only ones are marked as such so clients can allow them without
-prompting.
+Six tools. The three read-only ones are marked as such so clients can allow them without
+prompting. `explain_redactions` is not marked read-only, because Philter runs each call as a
+redaction and records it in its audit log.
 
-| Tool | Read-only | Purpose |
-|------|-----------|---------|
-| `redact_text` | no | Redact PII and PHI from a string. |
-| `redact_file` | no | Redact a UTF-8 text file. |
-| `explain_redactions` | yes | Dry run showing what a policy would redact. |
-| `list_policies` | yes | Policy names available on the Philter instance. |
-| `get_policy` | yes | A policy's JSON definition. |
-| `status` | yes | Health of the connected Philter instance. |
+| Tool | Read-only | API key scope | Purpose |
+|------|-----------|---------------|---------|
+| `redact_text` | no | `redact` | Redact PII and PHI from a string. |
+| `redact_file` | no | `redact` | Redact a UTF-8 text file. |
+| `explain_redactions` | no | `redact` | Show what a policy redacts and why. |
+| `list_policies` | yes | `policies:read` | Policy names available on the Philter instance. |
+| `get_policy` | yes | `policies:read` | A policy's JSON definition. |
+| `status` | yes | no scope | Health of the connected Philter instance. |
 
-Every tool returns `{"error": "..."}` rather than raising when Philter cannot be reached.
+See [Configuration](configuration.md#api-key-and-scopes) for the API key.
+
+## Errors
+
+Every tool returns an error object rather than raising when a call fails:
+
+```json
+{
+  "error": "Philter policies request failed: This API key does not have the 'policies:read' scope. (missing_scope, HTTP 403)",
+  "reason": "missing_scope",
+  "status": 403
+}
+```
+
+When Philter refuses a request, `error` carries Philter's own message, `reason` its stable
+code (for example `missing_scope`, `invalid_credentials`, or `invalid_request`), `status`
+the HTTP status, and `field` the offending request field when Philter names one. When
+Philter cannot be reached, only `error` is present.
 
 ## redact_text
 
@@ -22,7 +40,7 @@ Redacts a string and returns the redacted text plus a report of what changed.
 |----------|----------|-------------|
 | `text` | yes | The text to redact. |
 | `policy` | no | Policy name. Falls back to `PHILTER_DEFAULT_POLICY`, then Philter's own default. |
-| `context` | no | Groups related documents so the same value maps to the same replacement. |
+| `context` | no | Name of a context that already exists in Philter, so the same value maps to the same replacement across calls. See [Configuration](configuration.md#context-and-consistent-pseudonymization). |
 | `filename` | no | Document name recorded by Philter for traceability. |
 
 Returns `filtered_text`, `document_id`, `context`, and the redaction report described
@@ -37,7 +55,7 @@ logs, CSV exports, tickets, and transcripts.
 |----------|----------|-------------|
 | `path` | yes | Path to a UTF-8 text file. |
 | `policy` | no | Policy name. |
-| `context` | no | Groups related documents for consistent replacement. |
+| `context` | no | Name of an existing Philter context, for consistent replacement across calls. |
 
 **The file on disk is not modified.** The redacted content is returned to the caller.
 
@@ -46,7 +64,9 @@ error. The file's name is passed to Philter as the document filename.
 
 ## explain_redactions
 
-A dry run for policy debugging. Shows what would be redacted and why.
+For policy debugging. Shows what a policy redacts in a text and why. Philter runs and
+records a full redaction, as for `redact_text`; the tool returns the report rather than the
+redacted text.
 
 | Argument | Required | Description |
 |----------|----------|-------------|
@@ -69,7 +89,8 @@ Philter instance.
 |----------|----------|-------------|
 | `name` | yes | Policy name, as returned by `list_policies`. |
 
-Returns the policy's JSON definition.
+Returns the policy's JSON definition. The name is URL-encoded, so it always names one
+policy.
 
 ## status
 

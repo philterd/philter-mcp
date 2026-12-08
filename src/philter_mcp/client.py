@@ -16,7 +16,9 @@ report of what was redacted alongside the redacted text.
 from __future__ import annotations
 
 import os
-from typing import Any, Optional
+import ssl
+from typing import Any, Optional, Union
+from urllib.parse import quote
 
 import httpx
 
@@ -29,7 +31,60 @@ def _env_bool(name: str, default: bool) -> bool:
 
 
 class PhilterError(RuntimeError):
-    """Raised when a request to the Philter instance fails."""
+    """Raised when a request to the Philter instance fails.
+
+    When Philter answered with its JSON error shape (``{"message", "reason", "field"}``),
+    ``message``, ``reason`` (for example ``missing_scope``), and ``field`` carry its values,
+    and ``status`` the HTTP status. They are ``None`` when the request never reached Philter
+    or Philter's response was not in that shape.
+    """
+
+    def __init__(
+        self,
+        description: str,
+        status: Optional[int] = None,
+        message: Optional[str] = None,
+        reason: Optional[str] = None,
+        field: Optional[str] = None,
+    ) -> None:
+        super().__init__(description)
+        self.status = status
+        self.message = message
+        self.reason = reason
+        self.field = field
+
+    def to_dict(self) -> dict[str, Any]:
+        """The error as a tool result: ``error``, plus ``reason``, ``field``, and ``status`` when known."""
+        out: dict[str, Any] = {"error": str(self)}
+        if self.reason:
+            out["reason"] = self.reason
+        if self.field:
+            out["field"] = self.field
+        if self.status is not None:
+            out["status"] = self.status
+        return out
+
+
+def _error_from_response(action: str, resp: httpx.Response) -> PhilterError:
+    """Build a PhilterError from a failed response, preferring Philter's message and reason."""
+    message = reason = field = None
+    try:
+        body = resp.json()
+    except ValueError:
+        body = None
+    if isinstance(body, dict):
+        message = body.get("message") if isinstance(body.get("message"), str) else None
+        reason = body.get("reason") if isinstance(body.get("reason"), str) else None
+        field = body.get("field") if isinstance(body.get("field"), str) else None
+    detail = message or resp.reason_phrase or "request failed"
+    suffix = f"{reason}, HTTP {resp.status_code}" if reason else f"HTTP {resp.status_code}"
+    return PhilterError(
+        f"Philter {action} failed: {detail} ({suffix})",
+        status=resp.status_code,
+        message=message,
+        reason=reason,
+        field=field,
+    )
 
 
 class PhilterClient:
@@ -37,13 +92,16 @@ class PhilterClient:
 
     Configuration is read from the environment unless overridden:
 
-    - ``PHILTER_BASE_URL``       base URL of the Philter instance (default ``http://localhost:8080``)
-    - ``PHILTER_API_KEY``        sent verbatim as the ``Authorization`` header value when set
-      (include a scheme such as ``Bearer `` yourself if your Philter deployment requires it)
+    - ``PHILTER_BASE_URL``       base URL of the Philter instance (default ``https://localhost:8080``)
+    - ``PHILTER_API_KEY``        Philter API key, sent as ``Authorization: Bearer <key>``
     - ``PHILTER_DEFAULT_POLICY`` policy name used when a call omits ``policy``
-    - ``PHILTER_VERIFY_SSL``     verify TLS certificates (default ``true``; set ``false``
-      for Philter's default self-signed certificate)
+    - ``PHILTER_CA_CERT``        path to a PEM CA bundle or certificate to trust, such as
+      Philter's self-signed certificate
+    - ``PHILTER_VERIFY_SSL``     verify TLS certificates (default ``true``); ``false`` turns
+      verification off entirely and overrides ``PHILTER_CA_CERT``
     """
+
+    DEFAULT_BASE_URL = "https://localhost:8080"
 
     def __init__(
         self,
@@ -51,14 +109,16 @@ class PhilterClient:
         api_key: Optional[str] = None,
         verify_ssl: Optional[bool] = None,
         default_policy: Optional[str] = None,
+        ca_cert: Optional[str] = None,
         timeout: float = 30.0,
         transport: Optional[httpx.BaseTransport] = None,
     ) -> None:
         self.base_url = (
-            base_url or os.environ.get("PHILTER_BASE_URL", "http://localhost:8080")
+            base_url or os.environ.get("PHILTER_BASE_URL") or self.DEFAULT_BASE_URL
         ).rstrip("/")
         self.api_key = api_key if api_key is not None else os.environ.get("PHILTER_API_KEY")
         self.verify_ssl = verify_ssl if verify_ssl is not None else _env_bool("PHILTER_VERIFY_SSL", True)
+        self.ca_cert = (ca_cert if ca_cert is not None else os.environ.get("PHILTER_CA_CERT")) or None
         self.default_policy = (
             default_policy if default_policy is not None else os.environ.get("PHILTER_DEFAULT_POLICY")
         )
@@ -70,17 +130,31 @@ class PhilterClient:
         if content_type:
             headers["Content-Type"] = content_type
         if self.api_key:
-            # Philter 4.0.0 compares the Authorization header against the
-            # configured key, so it is sent verbatim. Callers include a scheme
-            # (e.g. "Bearer ") in PHILTER_API_KEY only if their deployment wants it.
-            headers["Authorization"] = self.api_key
+            # Philter 4.0 reads the key from "Authorization: Bearer <key>". A key
+            # configured with the scheme already on it is sent as is.
+            key = self.api_key.strip()
+            if not key.lower().startswith("bearer "):
+                key = f"Bearer {key}"
+            headers["Authorization"] = key
         return headers
+
+    def _verify(self) -> Union[bool, ssl.SSLContext]:
+        """TLS verification for httpx: off, the system trust store, or PHILTER_CA_CERT."""
+        if not self.verify_ssl:
+            return False
+        if self.ca_cert:
+            path = os.path.expanduser(self.ca_cert)
+            try:
+                return ssl.create_default_context(cafile=path)
+            except (OSError, ssl.SSLError) as exc:
+                raise PhilterError(f"Cannot load PHILTER_CA_CERT {path}: {exc}") from exc
+        return True
 
     def _client(self) -> httpx.AsyncClient:
         kwargs: dict[str, Any] = {
             "base_url": self.base_url,
             "timeout": self.timeout,
-            "verify": self.verify_ssl,
+            "verify": self._verify(),
         }
         if self._transport is not None:
             # Used in tests; httpx ignores `verify` when a transport is supplied.
@@ -90,6 +164,26 @@ class PhilterClient:
 
     def resolve_policy(self, policy: Optional[str]) -> Optional[str]:
         return policy or self.default_policy
+
+    async def _request(self, action: str, method: str, path: str, **kwargs: Any) -> httpx.Response:
+        """Send a request and return the response, raising PhilterError on any failure."""
+        async with self._client() as client:
+            try:
+                resp = await client.request(method, path, **kwargs)
+            except httpx.HTTPError as exc:
+                raise PhilterError(f"Philter {action} failed: {exc}") from exc
+        if resp.is_error:
+            raise _error_from_response(action, resp)
+        return resp
+
+    @staticmethod
+    def _json(action: str, resp: httpx.Response) -> Any:
+        try:
+            return resp.json()
+        except ValueError as exc:
+            raise PhilterError(
+                f"Philter {action} failed: the response was not JSON", status=resp.status_code
+            ) from exc
 
     async def explain(
         self,
@@ -103,6 +197,7 @@ class PhilterClient:
         The Philter 4.0.0 ``/api/explain`` endpoint takes ``c`` (context),
         ``p`` (policy), and ``filename``; the document id is assigned by Philter
         and returned in the response (``documentId``), not supplied by the caller.
+        A context must already exist in Philter; Philter refuses one that does not.
         """
         params: dict[str, str] = {}
         resolved = self.resolve_policy(policy)
@@ -112,48 +207,35 @@ class PhilterClient:
             params["c"] = context
         if filename:
             params["filename"] = filename
-        async with self._client() as client:
-            try:
-                resp = await client.post(
-                    "/api/explain",
-                    params=params,
-                    content=text.encode("utf-8"),
-                    headers=self._headers("text/plain"),
-                )
-                resp.raise_for_status()
-                return resp.json()
-            except httpx.HTTPError as exc:
-                raise PhilterError(f"Philter explain request failed: {exc}") from exc
+        action = "explain request"
+        resp = await self._request(
+            action,
+            "POST",
+            "/api/explain",
+            params=params,
+            content=text.encode("utf-8"),
+            headers=self._headers("text/plain"),
+        )
+        return self._json(action, resp)
 
     async def policies(self) -> Any:
         """Return the list of policy names available on the Philter instance."""
-        async with self._client() as client:
-            try:
-                resp = await client.get("/api/policies", headers=self._headers())
-                resp.raise_for_status()
-                return resp.json()
-            except httpx.HTTPError as exc:
-                raise PhilterError(f"Philter policies request failed: {exc}") from exc
+        action = "policies request"
+        resp = await self._request(action, "GET", "/api/policies", headers=self._headers())
+        return self._json(action, resp)
 
     async def policy(self, name: str) -> Any:
         """Return a single policy's JSON definition."""
-        async with self._client() as client:
-            try:
-                resp = await client.get(f"/api/policies/{name}", headers=self._headers())
-                resp.raise_for_status()
-                return resp.json()
-            except httpx.HTTPError as exc:
-                raise PhilterError(f"Philter policy request for '{name}' failed: {exc}") from exc
+        action = f"policy request for '{name}'"
+        # Encode every reserved character, "/" included, so the name stays one path segment.
+        path = f"/api/policies/{quote(name, safe='')}"
+        resp = await self._request(action, "GET", path, headers=self._headers())
+        return self._json(action, resp)
 
     async def status(self) -> Any:
         """Return the Philter instance status (JSON when available, else text)."""
-        async with self._client() as client:
-            try:
-                resp = await client.get("/api/status", headers=self._headers())
-                resp.raise_for_status()
-            except httpx.HTTPError as exc:
-                raise PhilterError(f"Philter status request failed: {exc}") from exc
-            try:
-                return resp.json()
-            except ValueError:
-                return {"status": resp.text.strip()}
+        resp = await self._request("status request", "GET", "/api/status", headers=self._headers())
+        try:
+            return resp.json()
+        except ValueError:
+            return {"status": resp.text.strip()}

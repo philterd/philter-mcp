@@ -104,6 +104,48 @@ def test_redact_text_error_is_wrapped(monkeypatch):
     assert "filtered_text" not in result
 
 
+def _missing_scope_handler(request: httpx.Request) -> httpx.Response:
+    return httpx.Response(
+        403, json={"message": "The API key does not have the required scope.", "reason": "missing_scope"}
+    )
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        lambda: server.redact_text("hello"),
+        lambda: server.explain_redactions("hello"),
+        lambda: server.list_policies(),
+        lambda: server.get_policy("default"),
+        lambda: server.status(),
+    ],
+)
+def test_tools_return_philter_message_and_reason(monkeypatch, call):
+    use_client(monkeypatch, _missing_scope_handler)
+    result = asyncio.run(call())
+    assert "The API key does not have the required scope." in result["error"]
+    assert result["reason"] == "missing_scope"
+    assert result["status"] == 403
+
+
+def test_redact_file_returns_philter_message_and_reason(monkeypatch, tmp_path):
+    use_client(monkeypatch, _missing_scope_handler)
+    f = tmp_path / "notes.txt"
+    f.write_text("hello", encoding="utf-8")
+    result = asyncio.run(server.redact_file(str(f)))
+    assert result["reason"] == "missing_scope"
+
+
+def test_missing_context_error_is_returned(monkeypatch):
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(400, json={"message": "Context does not exist.", "reason": "invalid_request"})
+
+    use_client(monkeypatch, handler)
+    result = asyncio.run(server.redact_text("hello", context="nope"))
+    assert "Context does not exist." in result["error"]
+    assert result["reason"] == "invalid_request"
+
+
 # --- redact_file ---------------------------------------------------------------
 
 def test_redact_file_happy_path(monkeypatch, tmp_path):
@@ -157,6 +199,31 @@ def test_list_policies_error(monkeypatch):
 def test_get_policy(monkeypatch):
     use_client(monkeypatch, _ok_handler)
     assert asyncio.run(server.get_policy("hipaa"))["name"] == "hipaa"
+
+
+# --- tool metadata ---------------------------------------------------------------
+
+def _tools():
+    return {t.name: t for t in asyncio.run(server.mcp.list_tools())}
+
+
+def test_read_only_annotations():
+    tools = _tools()
+    assert {name for name, t in tools.items() if t.annotations.read_only_hint} == {
+        "list_policies",
+        "get_policy",
+        "status",
+    }
+    # Philter records an explain call as a redaction in its audit log, so it is not read-only.
+    assert tools["explain_redactions"].annotations.read_only_hint is False
+    assert tools["explain_redactions"].annotations.destructive_hint is False
+
+
+@pytest.mark.parametrize("name", ["redact_text", "redact_file"])
+def test_context_description_says_it_must_exist(name):
+    description = _tools()[name].input_schema["properties"]["context"]["description"]
+    assert "already exists in Philter" in description
+    assert "POST /api/contexts" in description
 
 
 def test_status(monkeypatch):

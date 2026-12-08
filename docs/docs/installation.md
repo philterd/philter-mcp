@@ -7,6 +7,8 @@ rather than run by hand. It needs a reachable Philter instance.
 
 - Python 3.10 or later, if running from source.
 - A running Philter instance. Set `PHILTER_BASE_URL` to point at it.
+- A Philter API key, in `PHILTER_API_KEY`. See
+  [Configuration](configuration.md#api-key-and-scopes) for the scopes it needs.
 
 ## Docker
 
@@ -15,6 +17,7 @@ The published image is the quickest way to run the server without a Python envir
 ```bash
 docker run -i --rm \
   -e PHILTER_BASE_URL=https://host:8080 \
+  -e PHILTER_API_KEY=sk_... \
   -e PHILTER_VERIFY_SSL=false \
   philterd/philter-mcp
 ```
@@ -33,7 +36,7 @@ pip install git+https://github.com/philterd/philter-mcp
 This installs a `philter-mcp` console script. Verify it against your Philter instance:
 
 ```bash
-PHILTER_BASE_URL=https://localhost:8080 PHILTER_VERIFY_SSL=false philter-mcp
+PHILTER_BASE_URL=https://localhost:8080 PHILTER_API_KEY=sk_... PHILTER_VERIFY_SSL=false philter-mcp
 ```
 
 The process waits for MCP messages on stdin and produces no output on its own. That is

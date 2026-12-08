@@ -6,6 +6,10 @@ environment variables. See [Configuration](configuration.md) for the full list.
 The examples below use the Docker image, which requires no Python environment. If you
 installed from source, replace the command with `philter-mcp` and drop the `args`.
 
+`PHILTER_API_KEY` is a Philter API key with the `redact` scope, plus `policies:read` for
+`list_policies` and `get_policy`. The examples turn TLS verification off for Philter's
+self-signed certificate; to verify it instead, see [Configuration](configuration.md#tls).
+
 ## Claude Desktop
 
 Edit `claude_desktop_config.json` through Settings, Developer, Edit Config:
@@ -18,11 +22,13 @@ Edit `claude_desktop_config.json` through Settings, Developer, Edit Config:
       "args": [
         "run", "-i", "--rm",
         "-e", "PHILTER_BASE_URL",
+        "-e", "PHILTER_API_KEY",
         "-e", "PHILTER_VERIFY_SSL",
         "philterd/philter-mcp"
       ],
       "env": {
         "PHILTER_BASE_URL": "https://localhost:8080",
+        "PHILTER_API_KEY": "sk_...",
         "PHILTER_VERIFY_SSL": "false"
       }
     }
@@ -37,8 +43,9 @@ Restart Claude Desktop. The Philter tools appear in the tools menu.
 ```bash
 claude mcp add philter \
   --env PHILTER_BASE_URL=https://localhost:8080 \
+  --env PHILTER_API_KEY=sk_... \
   --env PHILTER_VERIFY_SSL=false \
-  -- docker run -i --rm -e PHILTER_BASE_URL -e PHILTER_VERIFY_SSL philterd/philter-mcp
+  -- docker run -i --rm -e PHILTER_BASE_URL -e PHILTER_API_KEY -e PHILTER_VERIFY_SSL philterd/philter-mcp
 ```
 
 `claude mcp list` should then show `philter` connected.
@@ -47,7 +54,7 @@ claude mcp add philter \
 
 Cursor, Continue, Goose, and other MCP clients use the same shape: a command to launch,
 optional arguments, and an environment block. Point the command at `docker` or at the
-`philter-mcp` console script and set at least `PHILTER_BASE_URL`.
+`philter-mcp` console script and set at least `PHILTER_BASE_URL` and `PHILTER_API_KEY`.
 
 For a client that connects to an already-running server rather than launching one, run the
 server with `PHILTER_MCP_TRANSPORT=streamable-http` and point the client at
@@ -60,8 +67,9 @@ server is talking to, which confirms both that the client can launch the server 
 the server can reach Philter.
 
 If `status` returns an error, the server started but could not reach Philter. Check
-`PHILTER_BASE_URL`, and set `PHILTER_VERIFY_SSL=false` if Philter is serving its default
-self-signed certificate.
+`PHILTER_BASE_URL`, and set `PHILTER_CA_CERT` or `PHILTER_VERIFY_SSL=false` if Philter is
+serving its default self-signed certificate. If a tool returns `invalid_credentials` or
+`missing_scope`, check `PHILTER_API_KEY` and its scopes.
 
 ## Example prompts
 
