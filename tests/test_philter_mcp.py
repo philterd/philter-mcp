@@ -310,6 +310,30 @@ def test_policies_stops_at_an_empty_page():
     assert asyncio.run(client.policies()) == ["default"]
 
 
+def test_policies_entry_without_a_name_is_an_error():
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"policies": [{"name": "default"}, {"description": "no name"}], "total": 2})
+
+    client = PhilterClient(base_url="http://philter.test", transport=httpx.MockTransport(handler))
+    with pytest.raises(PhilterError, match="without a name"):
+        asyncio.run(client.policies())
+
+
+def test_list_policies_tool_reports_an_entry_without_a_name():
+    import philter_mcp.server as server
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"policies": [{"description": "no name"}], "total": 1})
+
+    original = server.client
+    server.client = PhilterClient(base_url="http://philter.test", transport=httpx.MockTransport(handler))
+    try:
+        result = asyncio.run(server.list_policies())
+    finally:
+        server.client = original
+    assert "without a name" in result["error"]
+
+
 def test_policies_accepts_a_philter_3_list():
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json=["default", "hipaa"])
@@ -406,40 +430,21 @@ def test_status_calls_health_without_the_api_key():
     assert requests == [("/api/health", None)]
 
 
-def test_status_falls_back_to_api_status_for_philter_3():
+def test_status_returns_the_health_error_without_another_request():
     requests = []
 
     def handler(request: httpx.Request) -> httpx.Response:
         requests.append(request.url.path)
-        if request.url.path == "/api/health":
-            # Philter 3.4.2 answers any unknown path with a 500.
-            return httpx.Response(500, text="An unknown error has occurred.")
-        # Philter 3.4.2 answers with plain text under a JSON content type.
-        return httpx.Response(200, text="healthy: 3.4.2", headers={"Content-Type": "application/json"})
-
-    client = PhilterClient(base_url="http://philter.test", transport=httpx.MockTransport(handler))
-    assert asyncio.run(client.status()) == {"status": "healthy: 3.4.2"}
-    assert requests == ["/api/health", "/api/status"]
-
-
-def test_status_reports_the_health_error_when_both_fail():
-    requests = []
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        requests.append(request.url.path)
-        if request.url.path == "/api/health":
-            return httpx.Response(503, json={"message": "Philter is starting.", "reason": "service_unavailable"})
-        # Philter 4.0 has no /api/status.
-        return httpx.Response(404, json={"message": "Not found.", "reason": "not_found"})
+        return httpx.Response(503, json={"message": "Philter is starting.", "reason": "service_unavailable"})
 
     client = PhilterClient(base_url="http://philter.test", transport=httpx.MockTransport(handler))
     with pytest.raises(PhilterError) as info:
         asyncio.run(client.status())
     assert info.value.reason == "service_unavailable"
-    assert requests == ["/api/health", "/api/status"]
+    assert requests == ["/api/health"]
 
 
-def test_status_does_not_retry_when_philter_is_unreachable():
+def test_status_when_philter_is_unreachable():
     requests = []
 
     def handler(request: httpx.Request) -> httpx.Response:

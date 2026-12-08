@@ -98,11 +98,9 @@ No arguments. Returns Philter's health response as Philter sends it. This is the
 to confirm the server can reach Philter.
 
 It calls `GET /api/health`, which Philter 4.0 answers with `{"status": "UP", ...}` and the
-version. If Philter answers that with an error, as Philter 3.x does because it has no
-`/api/health`, it tries `GET /api/status` and returns `{"status": "healthy: <version>"}`. If
-both fail, it returns the `/api/health` error.
+version.
 
-Both endpoints are open, so `status` sends no API key and does not check `PHILTER_API_KEY`. If
+The endpoint is open, so `status` sends no API key and does not check `PHILTER_API_KEY`. If
 `status` succeeds but another tool returns `invalid_credentials` or `missing_scope`, check the
 key and its scopes.
 
@@ -114,9 +112,10 @@ key and its scopes.
 |-------|-------------|
 | `redaction_count` | Number of spans redacted. |
 | `redactions_by_type` | Count per filter type, for example `{"NER_ENTITY": 1, "SSN": 1}`. |
-| `ignored_count` | Spans the policy matched but deliberately ignored. |
+| `ignored_count` | Values a filter found but skipped because they are on that filter's own ignore list. Values on a policy-level ignore list are not counted: Philter drops them before it reports what it found. |
 | `spans` | One entry per redaction. |
 
 Each span carries `filter_type`, `character_start`, `character_end`, `confidence`,
-`replacement`, and `ignored`. It carries `text` only when `include_text=true` was passed to
+`replacement`, and `ignored`. The spans listed are the ones applied, so `ignored` is always
+false. It carries `text` only when `include_text=true` was passed to
 `explain_redactions`.

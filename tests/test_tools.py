@@ -251,16 +251,6 @@ def test_status(monkeypatch):
     assert asyncio.run(server.status()) == {"status": "UP", "applicationVersion": "4.0.2"}
 
 
-def test_status_reports_philter_3(monkeypatch):
-    def handler(request: httpx.Request) -> httpx.Response:
-        if request.url.path == "/api/status":
-            return httpx.Response(200, text="healthy: 3.4.2")
-        return httpx.Response(500, text="An unknown error has occurred.")
-
-    use_client(monkeypatch, handler)
-    assert asyncio.run(server.status()) == {"status": "healthy: 3.4.2"}
-
-
 # --- explain_redactions --------------------------------------------------------
 
 def test_explain_redactions_omits_text_by_default(monkeypatch):
