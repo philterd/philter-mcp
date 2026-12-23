@@ -93,10 +93,11 @@ Claude Code, using the image:
 
 ```bash
 claude mcp add philter \
-  --env PHILTER_BASE_URL=https://localhost:8080 \
+  --env PHILTER_BASE_URL=https://host.docker.internal:8080 \
   --env PHILTER_API_KEY=sk_... \
   --env PHILTER_VERIFY_SSL=false \
-  -- docker run -i --rm -e PHILTER_BASE_URL -e PHILTER_API_KEY -e PHILTER_VERIFY_SSL philterd/philter-mcp
+  -- docker run -i --rm --add-host=host.docker.internal:host-gateway \
+  -e PHILTER_BASE_URL -e PHILTER_API_KEY -e PHILTER_VERIFY_SSL philterd/philter-mcp
 ```
 
 Claude Desktop, Cursor, and others are covered in
