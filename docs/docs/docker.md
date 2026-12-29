@@ -90,3 +90,8 @@ locally:
 Images are published by hand with `push-image.sh`, never by CI. CI builds both
 architectures on every push and pull request so a broken Dockerfile fails the build, but no
 workflow holds a registry credential.
+
+Before pushing, `push-image.sh` scans both images with [Trivy](https://trivy.dev), which must be installed. It
+stops if either has a high or critical vulnerability with a fix available, or if the version is already
+published. Set `SKIP_SCAN=1` to push without the scan, or `OVERWRITE=1` to replace a published version.
+Record an exception in `.trivyignore`. `latest` and `-SNAPSHOT` tags can always be replaced.
